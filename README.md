@@ -53,7 +53,7 @@ By treating the modalities separately during embedding but uniformly during deco
 
 ---
 
-## 4. Design Note: The Codebook (VQ) (Need to think more on this)
+## 4. Design Note: The Codebook (VQ) (VQ-VAE-2 style, Need to think more on this)
 
 A natural question is whether the image branch should mirror the **Kronecker text codec more literally**. Text works by turning each token into a set of *discrete symbols* (UTF-8 bytes, each an integer in $0$–$255$) and placing sparse "spikes" in a structured vector. We could force images into the same mold using a **codebook**.
 
