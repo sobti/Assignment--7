@@ -2,6 +2,8 @@
 
 ## 1. Architectural Overview
 
+Almost all the LLM uses Vision encoder or Audio Encoder like Conformer. these are huge and increase the model size drastically . I think best way to complement light weight Kronecker is to use GEMMA 4 12B style image and audio encoder and simply concat the modalities before giving to decoder. 
+
 To natively support images and audio while leveraging the parameter efficiency of Kronecker embeddings for text, we utilize a **multi-branch embedder architecture**. Instead of forcing all modalities through the exact same micro-byte operation, text, images, and audio are processed through their own specialized, encoder-free embedder branches. 
 
 These branches project the raw data from each modality into a shared hidden dimension ($D$). Once projected, the sequences are linearly concatenated and passed directly into the core Transformer decoder.
