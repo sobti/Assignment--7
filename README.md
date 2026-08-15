@@ -53,7 +53,7 @@ By treating the modalities separately during embedding but uniformly during deco
 
 ---
 
-## 4. Design Note: The Codebook (VQ) 
+## 4. Design Note: The Codebook (VQ) (Need to think more on this)
 
 A natural question is whether the image branch should mirror the **Kronecker text codec more literally**. Text works by turning each token into a set of *discrete symbols* (UTF-8 bytes, each an integer in $0$–$255$) and placing sparse "spikes" in a structured vector. We could force images into the same mold using a **codebook**.
 
@@ -70,7 +70,7 @@ The result would be **structurally identical to a 16-"byte" text token** — the
 Despite the conceptual elegance, the codebook approach is **strictly worse for continuous pixel data**. We deliberately reject it for three reasons:
 
 *   **It is lossy by construction.** Text loses nothing when a byte maps to one of 256 values — a byte *is* exactly one of 256 symbols. An image cell, however, is a continuous $12 \times 12 \times 3 = 432$-dimensional vector, and quantizing it to a single index out of 256 collapses those 432 real numbers into ~8 bits. Visually distinct cells routinely collide onto the same code. Our direct projection keeps **all $6{,}912$ pixel values** intact.
-*   **It adds a module we are trying to delete.** A fixed palette is too crude to be useful; a good codebook must be *learned* (VQ), which reintroduces exactly the kind of extra trainable component the encoder-free philosophy exists to remove. Our `Flatten → LayerNorm → Linear` branch needs **no codebook at all**.
+*   **It adds a module we are trying to delete(Extra encoder that can be avoided).** A fixed palette is too crude to be useful; a good codebook must be *learned* (VQ), which reintroduces exactly the kind of extra trainable component the encoder-free philosophy exists to remove. Our `Flatten → LayerNorm → Linear` branch needs **no codebook at all**.
 *   **Discreteness buys nothing here.** Bytes are discrete because *language* is discrete. Forcing discreteness onto pixels — which are inherently continuous — discards information for an aesthetic match, not a modeling gain. The single linear projection already learns whatever structure the pixels contain.
 
 The trade-off in one glance:
