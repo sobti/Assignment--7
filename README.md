@@ -36,7 +36,7 @@ Audio follows an identical architectural philosophy to the image branch, adaptin
 *   **Linear Projection:** Projected to the shared hidden dimension $D$.
 *   **Mid-Normalization:** A second **LayerNorm**.
 *   **Positional Embedding Addition:** **Temporal positional embeddings** (and frequency embeddings if using spectrograms) are added to give the slice its location in time.
-*   **Post-Normalization:** A final **LayerNorm**. 
+*   **Post-Normalization:** A final **LayerNorm**.
 
 ---
 
@@ -53,7 +53,7 @@ By treating the modalities separately during embedding but uniformly during deco
 
 ---
 
-## 4. Design Note: The Codebook (VQ) (VQ-VAE-2 style, Need to think more on this-But it adds extra layer)
+## 4. Design Note: The Codebook (VQ) (VQ-VAE-2 style, Need to think more on this)
 
 A natural question is whether the image branch should mirror the **Kronecker text codec more literally**. Text works by turning each token into a set of *discrete symbols* (UTF-8 bytes, each an integer in $0$–$255$) and placing sparse "spikes" in a structured vector. We could force images into the same mold using a **codebook**.
 
@@ -65,7 +65,16 @@ A natural question is whether the image branch should mirror the **Kronecker tex
 
 The result would be **structurally identical to a 16-"byte" text token** — the same sparse spikes, the same $1/\sqrt{L}$ scaling, and the same byte-locality property that makes Kronecker embeddings attractive for text.
 
-### B. Why we do *not* use it
+### B. How this aligns with the Kronecker style
+
+The mapping above is not a loose analogy — it is *exact*, because text and the codebook image cell are built from the **same Kronecker factorization**: *(which symbol) $\otimes$ (which position)*.
+
+*   **Text.** A token's vector factors as a Kronecker product of a **byte-identity** factor (a one-hot over the 256 UTF-8 values) and a **position** factor (which slot the byte occupies). The spike placed at $\text{code} \cdot N_{pos} + \text{pos}$ is literally one entry of that outer product.
+*   **Codebook image.** The *code index* replaces the byte value and the *cell coordinate* replaces the byte position. Each cell's spike sits at the identical location $\text{code} \cdot N_{pos} + \text{pos}$ in $\mathbb{R}^{256 \cdot N_{pos}}$ — the same outer-product layout, with a **learned visual alphabet** substituted for the fixed UTF-8 one.
+
+So the $4{,}096$-dim sparse patch vector is exactly $\text{Kron}(\text{code space}_{256},\ \text{position space}_{16})$ — the same mathematical object the text branch emits, inheriting its $1/\sqrt{L}$ scaling, z-normalization, and byte-locality property. The **only** change is the alphabet: *UTF-8 bytes → VQ prototype indices*. That tight structural match is precisely what makes the codebook tempting for image parity, and is why it is worth documenting even though Section 4C rejects it on information-loss and extra-module grounds.
+
+### C. Why we do *not* use it
 
 Despite the conceptual elegance, the codebook approach is **strictly worse for continuous pixel data**. We deliberately reject it for three reasons:
 
@@ -87,7 +96,7 @@ The trade-off in one glance:
 
 ---
 
-## 5. Design Note: Alternate Audio Representation (RVQ / Neural-Codec Tokens- Again it inceases complexity but work well in compressing audio and representing in few code values)
+## 5. Design Note: Alternate Audio Representation (RVQ / Neural-Codec Tokens)
 
 Section 4 argued against a **single** codebook for continuous data. Audio deserves a separate note, because the discrete route we rejected for images is — in a stronger, multi-stage form — the *dominant* representation for audio in current systems. We record it here as the primary documented alternative to the Section 2C direct-projection branch, along with an honest account of why it is compelling and why we still default to direct projection.
 
@@ -112,15 +121,29 @@ RVQ maps onto the Kronecker construction even more naturally than the image code
 
 Crucially, RVQ's multi-stage residual structure means it does **not** collapse a frame to ~8 bits the way the single 256-entry image codebook did — with enough stages it approaches lossless. This removes the *first* Section 4B objection (lossiness) for audio specifically.
 
-### C. Why we still default to direct projection
+### C. How this aligns with the Kronecker style (a tighter fit than images)
 
-The remaining Section 4B objections survive, and they are the ones that matter for *our* goals:
+RVQ maps onto the Kronecker factorization *even more naturally* than the single-code image cell, because it is intrinsically **multi-symbol and ordered** — exactly like a multi-byte text token.
+
+*   **Text token:** an ordered sequence of bytes, each with a position → embedding is $\text{Kron}(\text{byte-identity}_{256},\ \text{position})$.
+*   **RVQ frame:** an ordered sequence of $N$ stage-codes, each with a stage index → embedding is $\text{Kron}(\text{code-identity}_{1024},\ \text{stage-position}_N)$, one spike per stage at $\text{code} \cdot N_{stage} + \text{stage}$.
+
+The fit is arguably *cleaner* than the image case for two reasons:
+
+*   **The stages carry a natural ordering.** Because each RVQ stage quantizes the residual left by the previous one, stage 0 is the coarse "most-significant byte" and each later stage is a finer correction — a genuine positional hierarchy, unlike the arbitrary raster order we had to impose on image cells.
+*   **The symbols already exist.** An RVQ frame *is* a small stack of discrete codes straight from the codec, so no artificial sub-gridding is needed to manufacture "bytes" — the alphabet (stage-codes) and the positions (stage indices) are handed to us directly.
+
+In Kronecker terms, audio's alphabet becomes **RVQ stage-codes** and its positions become **stage indices**, yielding the same sparse-spike, $1/\sqrt{L}$-scaled, byte-local structure the text branch depends on. Of the three modalities, audio-via-RVQ is the closest structural twin of the Kronecker text codec.
+
+### D. Why we still default to direct projection
+
+The remaining Section 4C objections survive, and they are the ones that matter for *our* goals:
 
 *   **It reintroduces trainable modules we exist to delete.** RVQ is $N$ learned codebooks plus their training machinery (EMA codebook updates, commitment losses, dead-code replacement to fight codebook collapse). That is precisely the extra component the encoder-free philosophy is built to avoid. Our `Flatten → LayerNorm → Linear` branch needs none of it.
 *   **Losslessness is bought with bits, which we already have for free.** RVQ only nears losslessness by spending more stages/bits; our dense projection keeps every sample intact at zero training cost.
 *   **It is a two-stage pipeline.** RVQ codecs are trained separately (encoder + quantizer + decoder) and then frozen, versus our single end-to-end projection.
 
-### D. Honest caveat
+### E. Honest caveat
 
 Unlike the image case, this is **not** a settled "wrong tool" verdict. SoundStream, EnCodec, and DAC all chose RVQ discreteness for audio and it works extremely well; discrete audio tokens are also what most current audio-generation stacks predict. Our preference for direct projection is a consequence of *this project's* specific goals — encoder-free, lossless, single-stage, minimal trainable parameters — not a general claim that RVQ is a poor representation for audio. If those goals ever relax (e.g. we want a compact discrete token stream to *generate* audio autoregressively, or to slash sequence length), **RVQ / EnCodec-style tokens are the first alternative to revisit.**
 
@@ -136,4 +159,4 @@ The trade-off in one glance:
 | Field-standard for audio | yes (EnCodec, SoundStream, DAC) | no |
 | Mirrors Kronecker text codec | yes (ordered multi-byte) | no |
 
-**Conclusion.** For audio the discrete route is genuinely viable — RVQ is the right answer when a compact, bitrate-tunable, generation-friendly token stream is the goal. We nonetheless retain the **dense, lossless, encoder-free direct-projection** branch from Section 2C as the default, and keep RVQ/EnCodec-style tokenization as the leading documented alternative should our design priorities shift.in the **dense, lossless direct-projection** branch from Section 2 and keep the codebook only as a documented alternative — not the chosen design.
+**Conclusion.** For audio the discrete route is genuinely viable — RVQ is the right answer when a compact, bitrate-tunable, generation-friendly token stream is the goal. We nonetheless retain the **dense, lossless, encoder-free direct-projection** branch from Section 2C as the default, and keep RVQ/EnCodec-style tokenization as the leading documented alternative should our design priorities shift.
