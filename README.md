@@ -36,7 +36,7 @@ Audio follows an identical architectural philosophy to the image branch, adaptin
 *   **Linear Projection:** Projected to the shared hidden dimension $D$.
 *   **Mid-Normalization:** A second **LayerNorm**.
 *   **Positional Embedding Addition:** **Temporal positional embeddings** (and frequency embeddings if using spectrograms) are added to give the slice its location in time.
-*   **Post-Normalization:** A final **LayerNorm**.
+*   **Post-Normalization:** A final **LayerNorm**. 
 
 ---
 
