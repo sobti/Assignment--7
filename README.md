@@ -50,3 +50,37 @@ The true power of this architecture lies in what happens next. The output of all
 3.  **Decoder:** This single, unified sequence is fed directly into the Transformer decoder. The self-attention layers naturally learn to route information across text, visual patches, and acoustic slices simultaneously.
 
 By treating the modalities separately during embedding but uniformly during decoding, we achieve robust multimodal understanding without the extreme latency of deep external encoders.
+
+---
+
+## 4. Design Note: The Codebook (VQ) Alternative — and Why We Avoid It
+
+A natural question is whether the image branch should mirror the **Kronecker text codec more literally**. Text works by turning each token into a set of *discrete symbols* (UTF-8 bytes, each an integer in $0$–$255$) and placing sparse "spikes" in a structured vector. We could force images into the same mold using a **codebook**.
+
+### A. How the codebook version would work
+
+*   **Sub-dividing the patch:** Each $48 \times 48 \times 3$ patch is split into a sub-grid — e.g. a $4 \times 4$ grid of sixteen $12 \times 12 \times 3$ cells.
+*   **Quantization:** Every cell is compared against a **256-entry codebook** (a fixed color palette, or a *learned* VQ-VAE-style table of prototype vectors) and replaced by the index ($0$–$255$) of its nearest entry. This index is the image's stand-in for "which byte."
+*   **Kronecker construction:** Each cell now behaves exactly like a byte at a position. We place one spike per cell at coordinate $\text{code} \cdot N_{pos} + \text{pos}$ with value $1/\sqrt{N_{pos}}$, producing a sparse vector in $\mathbb{R}^{256 \cdot N_{pos}}$ (e.g. $256 \times 16 = 4{,}096$). This is then z-normalized and linearly projected to $D$.
+
+The result would be **structurally identical to a 16-"byte" text token** — the same sparse spikes, the same $1/\sqrt{L}$ scaling, and the same byte-locality property that makes Kronecker embeddings attractive for text.
+
+### B. Why we do *not* use it
+
+Despite the conceptual elegance, the codebook approach is **strictly worse for continuous pixel data**. We deliberately reject it for three reasons:
+
+*   **It is lossy by construction.** Text loses nothing when a byte maps to one of 256 values — a byte *is* exactly one of 256 symbols. An image cell, however, is a continuous $12 \times 12 \times 3 = 432$-dimensional vector, and quantizing it to a single index out of 256 collapses those 432 real numbers into ~8 bits. Visually distinct cells routinely collide onto the same code. Our direct projection keeps **all $6{,}912$ pixel values** intact.
+*   **It adds a module we are trying to delete.** A fixed palette is too crude to be useful; a good codebook must be *learned* (VQ), which reintroduces exactly the kind of extra trainable component the encoder-free philosophy exists to remove. Our `Flatten → LayerNorm → Linear` branch needs **no codebook at all**.
+*   **Discreteness buys nothing here.** Bytes are discrete because *language* is discrete. Forcing discreteness onto pixels — which are inherently continuous — discards information for an aesthetic match, not a modeling gain. The single linear projection already learns whatever structure the pixels contain.
+
+The trade-off in one glance:
+
+| | Codebook (VQ) | Direct Projection (**ours**) |
+|---|---|---|
+| Each cell becomes | 1 discrete code ($0$–$255$) | its 432 raw pixel values |
+| Codec vector | sparse spikes | dense |
+| Extra component | yes (learned VQ codebook) | **none** |
+| Information loss | yes (432-D → 1 of 256) | **none** |
+| Mirrors Kronecker text codec | yes | no |
+
+**Conclusion.** The codebook is the right tool when the underlying alphabet is genuinely discrete (text), and the wrong tool when it is continuous (pixels, audio samples). We therefore retain the **dense, lossless direct-projection** branch from Section 2 and keep the codebook only as a documented alternative — not the chosen design.
