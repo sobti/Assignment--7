@@ -12,7 +12,7 @@ These branches project the raw data from each modality into a shared hidden dime
 
 ### A. Text Branch (Kronecker Embeddings)
 *   **Input:** BPE Subwords.
-*   **Processing:** Standard Kronecker character-position factorization. The subword is broken into UTF-8 bytes, combined with their internal 1D positions via the Kronecker product, and linearly projected to the model dimension $D$.
+*   **Processing:** Standard Kronecker character-position factorization. The subword is broken into UTF-8 bytes, combined with their internal positional embedding, and linearly projected to the model dimension $D$.
 
 ### B. Image Branch (Direct Patch Embedder)
 Instead of a complex Vision Transformer, we process raw pixels directly through a lightweight sequence of normalizations and linear projections, explicitly injecting spatial awareness.
